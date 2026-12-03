@@ -909,6 +909,7 @@ const apiHitCounts = {
     'GET /maven/tree': 0,
     'GET /maven/class': 0,
     'GET /maven/classes': 0,
+    'GET /maven/fileSearch': 0,
     'GET /maven/projects': 0,
     'POST /maven/create': 0,
     'POST /spring/create': 0,
@@ -1155,7 +1156,58 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, response);
     }
 
-    /* ── GET /projects ────────────────────────────────────────── */
+    /* ── GET /maven/fileSearch – Search Java source text ────────── */
+    if (pathname === '/maven/fileSearch' && req.method === 'GET') {
+        apiHitCounts['GET /maven/fileSearch']++;
+        const { projectName, q } = query;
+        if (!projectName) return err400(res, 'Provide ?projectName=<name>');
+        if (!q) return err400(res, 'Provide ?q=<search term>');
+
+        if (!projects.has(projectName)) {
+            return send(res, 404, { error: 'Project does not exist.', projectName });
+        }
+
+        const project = projects.get(projectName);
+        const srcDir = path.join(project.path, 'src', 'main', 'java');
+        const testDir = path.join(project.path, 'src', 'test', 'java');
+
+        const searchInDir = (dir) => {
+            let results = [];
+            if (!fs.existsSync(dir)) return results;
+            const files = fs.readdirSync(dir, { withFileTypes: true });
+            for (const file of files) {
+                const fullPath = path.join(dir, file.name);
+                if (file.isDirectory()) {
+                    results = results.concat(searchInDir(fullPath));
+                } else if (file.name.endsWith('.java')) {
+                    const content = fs.readFileSync(fullPath, 'utf8');
+                    if (content.includes(q)) {
+                        results.push({
+                            file: fullPath,
+                            relativePath: path.relative(project.path, fullPath),
+                            packageName: path.dirname(path.relative(srcDir, fullPath)).replace(/[\\/]/g, '.'),
+                            className: file.name.replace(/\.java$/, ''),
+                            content
+                        });
+                    }
+                }
+            }
+            return results;
+        };
+
+        let results = [];
+        results = results.concat(searchInDir(srcDir));
+        results = results.concat(searchInDir(testDir));
+
+        return send(res, 200, {
+            projectName,
+            query: q,
+            resultCount: results.length,
+            results
+        });
+    }
+
+    /* ── GET /maven/projects ────────────────────────────────────────── */
     if (pathname === '/maven/projects' && req.method === 'GET') {
         apiHitCounts['GET /maven/projects']++;
         const list = [];

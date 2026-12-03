@@ -20,7 +20,7 @@ Use this connector when the orchestrator needs to call any HTTP/HTTPS endpoint d
 
 POST /request
 
-Does one api call and returns the full response. Use this for calling an api or getting response of a url or when testing a localhost api.
+Does one api call and returns the full response. Use this for calling an api or getting response of a url or when testing a localhost api. It acts like a curl tool for apis.
 
 Sample Payload:
 ```json
@@ -66,84 +66,3 @@ Sample Response:
 ```
 
 `body` is auto-parsed as JSON when the response `Content-Type` is `application/json`. For all other types (HTML, plain text, XML) `body` and `rawBody` are both the raw string.
-
-POST /batch
-
-Executes up to 20 http requests one after another. Useful for calling multiple endpoints to compare responses.
-
-Sample Payload:
-```json
-{
-  "requests": [
-    { "url": "http://localhost:8080/api" },
-    { "url": "http://localhost:8080/api/products", "method": "POST", "body": { "name": "Widget" } },
-    { "url": "http://localhost:8080/api/products/1" }
-  ],
-  "stopOnError": true
-}
-```
-
-| Field | Type | Default | Notes |
-|-------|------|---------|-------|
-| `requests` | array | — | Each entry has the same fields as `/request` body |
-| `stopOnError` | boolean | `false` | Abort on first network error or 4xx/5xx response |
-
-Sample Response:
-```json
-{
-  "status": 200,
-  "message": "Batch completed",
-  "total": 1,
-  "completed": 1,
-  "aborted": false,
-  "results": [
-    {
-      "index": 0,
-      "request": { "url": "http://localhost:8080/api", "method": "GET" },
-      "response": { "statusCode": 200, "body": { "status": "UP" }, "elapsedMs": 12 }
-    }
-  ]
-}
-```
-
-If a request fails (network error), its result entry has `{ "index": N, "url": "...", "error": "..." }` instead of a `response` field.
-
----
-
-POST /probe
-
-Fires GET requests to up to 10 URLs in parallel with a short timeout. Does not parse response bodies — only checks reachability and status code. Ideal for polling.
-
-Sample Payload:
-```json
-{
-  "urls": [
-    "http://localhost:8080/api",
-    "http://localhost:3038"
-  ],
-  "timeout": 3000
-}
-```
-
-Single URL shorthand: `{ "url": "http://localhost:8080/api" }` also accepted.
-
-| Field | Type | Default | Notes |
-|-------|------|---------|-------|
-| `urls` | string[] | — | Up to 10 URLs |
-| `url` | string | — | Shorthand for a single URL |
-| `timeout` | number | `5000` | Per-request timeout in ms |
-
-Sample Response:
-```json
-{
-  "status": 200,
-  "message": "Probe complete",
-  "allReachable": true,
-  "results": [
-    { "url": "http://localhost:8080/api", "reachable": true,  "statusCode": 200, "elapsedMs": 45 },
-    { "url": "http://localhost:3038",      "reachable": true,  "statusCode": 200, "elapsedMs": 8  }
-  ]
-}
-```
-
-Unreachable URLs return `{ "reachable": false, "error": "connect ECONNREFUSED ..." }`.

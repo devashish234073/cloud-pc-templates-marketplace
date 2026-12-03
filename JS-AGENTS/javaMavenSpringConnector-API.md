@@ -34,6 +34,7 @@
 | GET | `/maven/artifact` | Get JAR path/metadata (no download) |
 | GET | `/maven/project-details` | Complete project info (POM, dirs, JAR, last build) |
 | GET | `/maven/rescan` | Rescan basedir for Maven projects |
+| **GET** | **`/maven/fileSearch`** | **Search text across Java source files with line numbers and context** |
 
 ---
 
@@ -42,6 +43,7 @@
 ---
 
 GET /maven/projects
+Lists all Maven projects currently tracked by the connector, including their registry paths and metadata.
 ```json
 { "count": 1, "projects": [{ "name": "my-app", "path": "/base/my-app", "groupId": "com.example", "artifactId": "my-app", "createdAt": "..." }] }
 ```
@@ -49,7 +51,7 @@ GET /maven/projects
 ---
 
 POST /maven/create
-This creates a maven java project via `mvn archetype:generate`.
+Creates a basic Maven Java project through `mvn archetype:generate`; use this for a plain Maven project rather than Spring Boot.
 ```json
 // Body
 { "groupId": "com.example", "artifactId": "my-app", "version": "1.0-SNAPSHOT",
@@ -86,7 +88,7 @@ Response includes `applicationClass`, `files[]`, and optional `validationWarning
 
 ---
 
-OST /spring/crud?projectName=
+POST /spring/crud?projectName=
 Generate entity, DTOs, repository, service, and controller for one resource.
 ```json
 // Body
@@ -110,6 +112,7 @@ Returns structured POM summary. Add `raw=true` to include full XML.
 ---
 
 PUT /maven/properties?projectName=
+Adds or updates Maven `<properties>` entries while preserving existing POM properties.
 ```json
 // Body
 { "properties": { "java.version": "21", "spring-cloud.version": "2023.0.3" } }
@@ -118,6 +121,7 @@ PUT /maven/properties?projectName=
 ---
 
 PUT /maven/parent?projectName=
+Sets or replaces the Maven POM parent coordinates, such as `spring-boot-starter-parent`.
 ```json
 // Body
 { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-parent", "version": "3.3.5", "relativePath": "" }
@@ -140,7 +144,7 @@ Read the full source of a Java class. Use before PATCH to verify current content
 ---
 
 POST /maven/class?projectName=&packageName=&className=
-Create (or overwrite) a Java class.
+Creates a Java class when the exact package and class name are supplied.
 ```json
 // Body
 { "code": "package com.example.service;\n\npublic class UserService {\n    // ...\n}" }
@@ -150,7 +154,7 @@ Response includes `classFile`, `overwritten` (bool).
 ---
 
 PUT /maven/class?projectName=&packageName=&className=
-Same as POST — overwrites the file unconditionally.
+Overwrites an existing Java class unconditionally with the supplied source code.
 
 ---
 
@@ -189,6 +193,7 @@ List all Java source files in the project. Use to discover existing classes befo
 ---
 
 POST /maven/dependency?projectName=
+Adds a dependency to `pom.xml`, or updates it when the same `groupId` and `artifactId` already exist.
 ```json
 // Body
 { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-xyz", "version": "3.2.0", "scope": "compile" }
@@ -198,6 +203,7 @@ Response: `{ "action": "added"|"updated", "groupId", "artifactId", "version" }`
 ---
 
 POST /maven/dependencies?projectName=
+Adds or updates multiple Maven dependencies in one request.
 ```json
 // Body
 { "dependencies": [
@@ -269,3 +275,41 @@ Rescans `basedir` for Maven projects (detects directories with `pom.xml`). Updat
 ```json
 { "projectCount": 3, "projects": ["my-app", "demo", "api-service"] }
 ```
+
+---
+
+GET /maven/fileSearch?projectName=&text=&type=both
+Performs a case-sensitive search across `.java` source files. Use this to locate symbols, methods, imports, comments, or configuration text.
+
+**Query params:** `projectName` · `text` · `type` = `main` (default source scope alternative) | `test` | `both` (default)
+
+```json
+{
+  "projectName": "my-app",
+  "text": "UserService",
+  "type": "both",
+  "caseSensitive": true,
+  "totalMatches": 2,
+  "fileCount": 1,
+  "files": [
+    {
+      "sourceType": "main",
+      "relativePath": "src/main/java/com/example/service/UserService.java",
+      "absolutePath": "/base/my-app/src/main/java/com/example/service/UserService.java",
+      "matchCount": 2,
+      "matches": [
+        {
+          "lineNumber": 12,
+          "column": 25,
+          "context": [
+            { "lineNumber": 10, "text": "public class UserService {", "isMatch": false },
+            ....
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Each match includes its 1-based `lineNumber` and `column`. `context` contains up to five 1-based lines: the matching line plus up to two lines before and two lines after.

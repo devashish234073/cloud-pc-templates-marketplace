@@ -5,3 +5,6 @@ JS-AGENTS/*/node_modules/
 !JS-AGENTS/rawPlaywrightConnector/
 !JS-AGENTS/rawSeleniumConnector/
 .*
+misc/vectorDb/data/*
+JS-PROXIES-EXPRESS/node_modules/
+JS-PROXIES-EXPRESS/.server.pid
