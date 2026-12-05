@@ -302,6 +302,11 @@ const server = http.createServer((req, res) => {
         try {
             const resolvedPath = path.resolve(filePath);
 
+            if (!isPathInsideBase(resolvedPath)) {
+                res.writeHead(403);
+                return res.end(JSON.stringify({ error: "Path is outside the base directory" }));
+            }
+
             if (!fs.existsSync(resolvedPath)) {
                 return res.end(JSON.stringify({ error: "File does not exist" }));
             }
@@ -330,6 +335,182 @@ const server = http.createServer((req, res) => {
         }
     }
 
+    /* -------- EMBEDDED FILE EXPLORER PAGE -------- */
+    if ((parsedUrl.pathname === '/fileExplore' || parsedUrl.pathname.startsWith('/fileExplore/')) && req.method === 'GET') {
+        let relativePath = parsedUrl.pathname.slice('/fileExplore'.length).replace(/^\/+/, '');
+        let initialDir = BASE_DIR;
+
+        try {
+            relativePath = decodeURIComponent(relativePath);
+            initialDir = path.resolve(BASE_DIR, relativePath);
+        } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ error: 'Invalid explorer path' }));
+        }
+
+        const initialBrowse = browseDirectory(initialDir);
+        if (initialBrowse.error) {
+            const status = initialBrowse.error === 'Directory is outside the base directory' ? 403 : 404;
+            res.writeHead(status, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify(initialBrowse));
+        }
+
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>File Explorer</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0f172a; --panel:#111827; --line:#334155; --text:#e5e7eb; --muted:#94a3b8; --accent:#60a5fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; height:100vh; overflow:hidden; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .app { height:100%; display:grid; grid-template-rows:auto 1fr; }
+    header { padding:14px 18px; border-bottom:1px solid var(--line); }
+    h1 { margin:0 0 8px; font-size:18px; }
+    #breadcrumbs { display:flex; flex-wrap:wrap; gap:4px; color:var(--muted); font-size:13px; }
+    .crumb { border:0; background:none; color:var(--accent); cursor:pointer; padding:2px 4px; }
+    .crumb:hover { text-decoration:underline; }
+    main { min-height:0; display:grid; grid-template-columns:minmax(240px,38%) 1fr; }
+    #tree, #preview { min-height:0; }
+    #tree { overflow:auto; border-right:1px solid var(--line); padding:10px; }
+    #preview { display:grid; grid-template-rows:auto 1fr; padding:12px; }
+    #previewTitle { margin-bottom:8px; color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    textarea { width:100%; height:100%; resize:none; border:1px solid var(--line); border-radius:8px; background:#020617; color:#dbeafe; padding:12px; font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; outline:none; }
+    textarea:focus { border-color:var(--accent); }
+    .item { width:100%; display:flex; align-items:center; gap:8px; border:0; border-radius:6px; background:transparent; color:var(--text); cursor:pointer; padding:7px 8px; text-align:left; }
+    .item:hover { background:#1e293b; }
+    .icon { width:20px; text-align:center; }
+    .folder { color:#fde68a; }
+    .error { color:#fca5a5; padding:8px; }
+    @media (max-width:700px) { main { grid-template-columns:1fr; grid-template-rows:40% 60%; } #tree { border-right:0; border-bottom:1px solid var(--line); } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header><h1>File Explorer</h1><div id="breadcrumbs"></div></header>
+    <main>
+      <section id="tree" aria-label="Files and folders"></section>
+      <section id="preview">
+        <div id="previewTitle">Select a file to preview it</div>
+        <textarea id="content" readonly placeholder="File content will appear here..."></textarea>
+      </section>
+    </main>
+  </div>
+  <script>
+    const initialDir = ${JSON.stringify(initialDir).replace(/<\/script/gi, '<\\/script')};
+    const tree = document.getElementById('tree');
+    const breadcrumbs = document.getElementById('breadcrumbs');
+    const content = document.getElementById('content');
+    const previewTitle = document.getElementById('previewTitle');
+
+    function makeButton(label, className, onClick) {
+      const button = document.createElement('button');
+      button.className = className;
+      button.textContent = label;
+      button.addEventListener('click', onClick);
+      return button;
+    }
+
+    async function openFile(filePath, name) {
+      previewTitle.textContent = 'Loading ' + name + '...';
+      content.value = '';
+      try {
+        const response = await fetch('/readFile?path=' + encodeURIComponent(filePath));
+        const data = await response.json();
+        if (data.error) throw new Error(data.error);
+        previewTitle.textContent = data.path;
+        content.value = data.content;
+      } catch (error) {
+        previewTitle.textContent = name;
+        content.value = '';
+        tree.insertAdjacentHTML('beforeend', '<div class="error"></div>');
+        tree.lastElementChild.textContent = error.message;
+      }
+    }
+
+    async function browse(dirPath, updateUrl = false) {
+      tree.innerHTML = '<div>Loading...</div>';
+      try {
+        const url = dirPath ? '/browse?dir=' + encodeURIComponent(dirPath) : '/browse';
+        const response = await fetch(url);
+        const data = await response.json();
+        if (data.error) throw new Error(data.error);
+
+        tree.innerHTML = '';
+        renderBreadcrumbs(data.baseDir, data.currentDir);
+
+        if (updateUrl) {
+          let relative = data.currentDir === data.baseDir
+            ? ''
+            : data.currentDir.slice(data.baseDir.length);
+          if (relative.startsWith('/')) relative = relative.slice(1);
+          const explorerPath = relative
+            ? '/fileExplore/' + relative.split('/').filter(Boolean).map(encodeURIComponent).join('/')
+            : '/fileExplore';
+          history.pushState({}, '', explorerPath);
+        }
+
+        for (const entry of data.entries) {
+          const item = makeButton('', 'item ' + (entry.type === 'folder' ? 'folder' : ''), () => {
+            if (entry.type === 'folder') browse(entry.path, true);
+            else openFile(entry.path, entry.name);
+          });
+          const icon = document.createElement('span');
+          icon.className = 'icon';
+          icon.textContent = entry.type === 'folder' ? '📁' : '📄';
+          const name = document.createElement('span');
+          name.textContent = entry.name;
+          item.append(icon, name);
+          tree.appendChild(item);
+        }
+
+        if (data.entries.length === 0) tree.textContent = 'This folder is empty';
+      } catch (error) {
+        tree.innerHTML = '';
+        const message = document.createElement('div');
+        message.className = 'error';
+        message.textContent = error.message;
+        tree.appendChild(message);
+      }
+    }
+
+    function renderBreadcrumbs(baseDir, currentDir) {
+      breadcrumbs.innerHTML = '';
+      const relative = currentDir === baseDir ? '' : currentDir.slice(baseDir.length);
+      const parts = relative ? relative.split('/').filter(Boolean) : [];
+      let absolute = baseDir;
+
+      breadcrumbs.appendChild(makeButton('Base', 'crumb', () => browse(baseDir, true)));
+      for (const part of parts) {
+        absolute = absolute + (absolute.endsWith('/') ? '' : '/') + part;
+        breadcrumbs.appendChild(document.createTextNode(' / '));
+        const destination = absolute;
+        breadcrumbs.appendChild(makeButton(part, 'crumb', () => browse(destination, true)));
+      }
+    }
+
+    browse(initialDir);
+  </script>
+</body>
+</html>`);
+    }
+
+    /* -------- BROWSE DIRECTORY -------- */
+    if (parsedUrl.pathname === '/browse') {
+        const dir = parsedUrl.query.dir;
+        const targetDir = dir ? path.resolve(dir) : BASE_DIR;
+
+        const result = browseDirectory(targetDir);
+        if (result.error) {
+            res.writeHead(result.error === 'Directory is outside the base directory' ? 403 : 404, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ error: result.error }));
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(result));
+    }
+
     /* -------- 404 -------- */
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Not Found' }));
@@ -345,6 +526,41 @@ function getApiDocContent() {
   const parentDirPath = path.join(dir, '..', apiFileName);
   if (fs.existsSync(parentDirPath)) return fs.readFileSync(parentDirPath, 'utf-8');
   return null;
+}
+
+function isPathInsideBase(targetPath) {
+    const resolvedBase = path.resolve(BASE_DIR);
+    const resolvedTarget = path.resolve(targetPath);
+    return resolvedTarget === resolvedBase || resolvedTarget.startsWith(resolvedBase + path.sep);
+}
+
+function browseDirectory(dirPath) {
+    const resolvedPath = path.resolve(dirPath);
+
+    if (!isPathInsideBase(resolvedPath)) {
+        return { error: 'Directory is outside the base directory' };
+    }
+
+    if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isDirectory()) {
+        return { error: 'Directory does not exist' };
+    }
+
+    const entries = fs.readdirSync(resolvedPath, { withFileTypes: true })
+        .map(entry => ({
+            name: entry.name,
+            type: entry.isDirectory() ? 'folder' : 'file',
+            path: path.join(resolvedPath, entry.name)
+        }))
+        .sort((a, b) => {
+            if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        });
+
+    return {
+        baseDir: BASE_DIR,
+        currentDir: resolvedPath,
+        entries
+    };
 }
 
 server.listen(PORT, () => {
