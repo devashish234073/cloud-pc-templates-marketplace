@@ -8,3 +8,4 @@ JS-AGENTS/*/node_modules/
 misc/vectorDb/data/*
 JS-PROXIES-EXPRESS/node_modules/
 JS-PROXIES-EXPRESS/.server.pid
+out.txt
