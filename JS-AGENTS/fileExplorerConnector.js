@@ -372,9 +372,12 @@ const server = http.createServer((req, res) => {
     #breadcrumbs { display:flex; flex-wrap:wrap; gap:4px; color:var(--muted); font-size:13px; }
     .crumb { border:0; background:none; color:var(--accent); cursor:pointer; padding:2px 4px; }
     .crumb:hover { text-decoration:underline; }
-    main { min-height:0; display:grid; grid-template-columns:minmax(240px,38%) 1fr; }
+    main { min-height:0; display:grid; grid-template-columns:minmax(240px,38%) 6px 1fr; }
     #tree, #preview { min-height:0; }
-    #tree { overflow:auto; border-right:1px solid var(--line); padding:10px; }
+    #tree { overflow:auto; padding:10px; }
+    #splitter { width:6px; cursor:col-resize; background:#1e293b; border-left:1px solid var(--line); border-right:1px solid var(--line); touch-action:none; }
+    #splitter:hover, #splitter:focus { background:var(--accent); outline:none; }
+    body.resizing { cursor:col-resize; user-select:none; }
     #preview { display:grid; grid-template-rows:auto 1fr; padding:12px; }
     #previewTitle { margin-bottom:8px; color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #content { width:100%; height:100%; min-height:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
@@ -383,7 +386,7 @@ const server = http.createServer((req, res) => {
     .icon { width:20px; text-align:center; }
     .folder { color:#fde68a; }
     .error { color:#fca5a5; padding:8px; }
-    @media (max-width:700px) { main { grid-template-columns:1fr; grid-template-rows:40% 60%; } #tree { border-right:0; border-bottom:1px solid var(--line); } }
+    @media (max-width:700px) { main { grid-template-columns:1fr; grid-template-rows:40% 60%; } #splitter { display:none; } #tree { border-bottom:1px solid var(--line); } }
   </style>
 </head>
 <body>
@@ -391,6 +394,7 @@ const server = http.createServer((req, res) => {
     <header><h1>File Explorer</h1><div id="breadcrumbs"></div></header>
     <main>
       <section id="tree" aria-label="Files and folders"></section>
+      <div id="splitter" role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0"></div>
       <section id="preview">
         <div id="previewTitle">Select a file to preview it</div>
         <div id="content" style="width:100%; height:100%; min-height:0; border:1px solid var(--line); border-radius:8px; overflow:hidden;"></div>
@@ -562,6 +566,62 @@ const server = http.createServer((req, res) => {
     }
 
     browse(initialDir);
+
+    const main = document.querySelector('main');
+    const splitter = document.getElementById('splitter');
+
+    let splitting = false;
+
+    function setSidebarWidth(width) {
+      if (window.innerWidth <= 700) return;
+      const minimum = 180;
+      const maximum = Math.max(minimum, window.innerWidth - 300);
+      const sidebarWidth = Math.min(maximum, Math.max(minimum, width));
+      main.style.gridTemplateColumns = sidebarWidth + 'px 6px 1fr';
+      splitter.setAttribute('aria-valuenow', String(Math.round(sidebarWidth)));
+      try { localStorage.setItem('fileExplorerSidebarWidth', String(sidebarWidth)); } catch {}
+      if (monacoEditor) monacoEditor.layout();
+    }
+
+    try {
+      const savedWidth = Number(localStorage.getItem('fileExplorerSidebarWidth'));
+      if (savedWidth > 0) setSidebarWidth(savedWidth);
+    } catch {}
+
+    splitter.addEventListener('pointerdown', event => {
+      if (window.innerWidth <= 700) return;
+      splitting = true;
+      document.body.classList.add('resizing');
+      splitter.setPointerCapture(event.pointerId);
+    });
+
+    splitter.addEventListener('pointermove', event => {
+      if (!splitting) return;
+      const mainRect = main.getBoundingClientRect();
+      setSidebarWidth(event.clientX - mainRect.left);
+    });
+
+    splitter.addEventListener('pointerup', event => {
+      splitting = false;
+      document.body.classList.remove('resizing');
+      if (splitter.hasPointerCapture(event.pointerId)) splitter.releasePointerCapture(event.pointerId);
+    });
+
+    splitter.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const treeWidth = tree.getBoundingClientRect().width;
+      setSidebarWidth(treeWidth + (event.key === 'ArrowRight' ? 24 : -24));
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth <= 700) {
+        main.style.gridTemplateColumns = '';
+      } else {
+        const savedWidth = Number(localStorage.getItem('fileExplorerSidebarWidth'));
+        if (savedWidth > 0) setSidebarWidth(savedWidth);
+      }
+    });
   </script>
 </body>
 </html>`);
