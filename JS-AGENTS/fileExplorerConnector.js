@@ -377,8 +377,7 @@ const server = http.createServer((req, res) => {
     #tree { overflow:auto; border-right:1px solid var(--line); padding:10px; }
     #preview { display:grid; grid-template-rows:auto 1fr; padding:12px; }
     #previewTitle { margin-bottom:8px; color:var(--muted); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    textarea { width:100%; height:100%; resize:none; border:1px solid var(--line); border-radius:8px; background:#020617; color:#dbeafe; padding:12px; font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; outline:none; }
-    textarea:focus { border-color:var(--accent); }
+    #content { width:100%; height:100%; min-height:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
     .item { width:100%; display:flex; align-items:center; gap:8px; border:0; border-radius:6px; background:transparent; color:var(--text); cursor:pointer; padding:7px 8px; text-align:left; }
     .item:hover { background:#1e293b; }
     .icon { width:20px; text-align:center; }
@@ -394,16 +393,85 @@ const server = http.createServer((req, res) => {
       <section id="tree" aria-label="Files and folders"></section>
       <section id="preview">
         <div id="previewTitle">Select a file to preview it</div>
-        <textarea id="content" readonly placeholder="File content will appear here..."></textarea>
+        <div id="content" style="width:100%; height:100%; min-height:0; border:1px solid var(--line); border-radius:8px; overflow:hidden;"></div>
       </section>
     </main>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
   <script>
     const initialDir = ${JSON.stringify(initialDir).replace(/<\/script/gi, '<\\/script')};
     const tree = document.getElementById('tree');
     const breadcrumbs = document.getElementById('breadcrumbs');
     const content = document.getElementById('content');
     const previewTitle = document.getElementById('previewTitle');
+    let monacoEditor = null;
+    let monacoApi = null;
+    let pendingFile = null;
+
+    require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
+
+    require(['vs/editor/editor.main'], function (monaco) {
+      monacoApi = monaco;
+      monacoEditor = monaco.editor.create(content, {
+        value: '',
+        language: 'plaintext',
+        theme: 'vs-dark',
+        readOnly: true,
+        automaticLayout: true,
+        minimap: { enabled: true },
+        lineNumbers: 'on',
+        roundedSelection: true,
+        scrollBeyondLastLine: false,
+        fontSize: 13,
+        tabSize: 2,
+        wordWrap: 'off'
+      });
+
+      if (pendingFile) {
+        setEditorContent(pendingFile.content, pendingFile.name);
+      }
+    });
+
+    function getLanguage(fileName) {
+      const extension = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+      const baseName = fileName.toLowerCase();
+
+      if (baseName === 'dockerfile') return 'dockerfile';
+      if (baseName === 'makefile') return 'makefile';
+
+      const languages = {
+        js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript',
+        json: 'json', jsonc: 'json', html: 'html', htm: 'html', css: 'css',
+        scss: 'scss', less: 'less', md: 'markdown', markdown: 'markdown',
+        py: 'python', java: 'java', c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp',
+        cs: 'csharp', go: 'go', rs: 'rust', rb: 'ruby', php: 'php',
+        sh: 'shell', bash: 'shell', zsh: 'shell', yaml: 'yaml', yml: 'yaml',
+        xml: 'xml', svg: 'xml', sql: 'sql', kt: 'kotlin', swift: 'swift',
+        dart: 'dart', vue: 'vue', svelte: 'svelte', toml: 'ini', ini: 'ini',
+        properties: 'ini', txt: 'plaintext', log: 'plaintext'
+      };
+
+      return languages[extension] || 'plaintext';
+    }
+
+    function setEditorContent(fileContent, fileName) {
+      if (!monacoEditor || !monacoApi) {
+        pendingFile = { content: fileContent, name: fileName };
+        content.textContent = fileContent;
+        return;
+      }
+
+      pendingFile = null;
+      const uri = monacoApi.Uri.parse('inmemory://file/' + encodeURIComponent(fileName));
+      let model = monacoApi.editor.getModel(uri);
+      if (!model) {
+        model = monacoApi.editor.createModel(fileContent, getLanguage(fileName), uri);
+      } else {
+        model.setValue(fileContent);
+        monacoApi.editor.setModelLanguage(model, getLanguage(fileName));
+      }
+      monacoEditor.setModel(model);
+    }
 
     function makeButton(label, className, onClick) {
       const button = document.createElement('button');
@@ -415,16 +483,18 @@ const server = http.createServer((req, res) => {
 
     async function openFile(filePath, name) {
       previewTitle.textContent = 'Loading ' + name + '...';
-      content.value = '';
+      if (monacoEditor) monacoEditor.setValue('');
+      else content.textContent = '';
       try {
         const response = await fetch('/readFile?path=' + encodeURIComponent(filePath));
         const data = await response.json();
         if (data.error) throw new Error(data.error);
         previewTitle.textContent = data.path;
-        content.value = data.content;
+        setEditorContent(data.content, name);
       } catch (error) {
         previewTitle.textContent = name;
-        content.value = '';
+        if (monacoEditor) monacoEditor.setValue('');
+        else content.textContent = '';
         tree.insertAdjacentHTML('beforeend', '<div class="error"></div>');
         tree.lastElementChild.textContent = error.message;
       }

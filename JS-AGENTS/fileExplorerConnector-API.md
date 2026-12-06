@@ -38,9 +38,3 @@ GET /browse?dir=<absoluteDirectoryPath>
 Lists the direct folders and files in a directory. If dir is omitted, lists the agent base directory.
 Paths are restricted to the configured base directory.
 Returns: {"baseDir":"/abs/base","currentDir":"/abs/base/subdir","entries":[{"name":"src","type":"folder","path":"/abs/base/subdir/src"},{"name":"README.md","type":"file","path":"/abs/base/subdir/README.md"}]}
-
-GET /fileExplore
-Opens the embedded file explorer at the agent BASE_DIR.
-
-GET /fileExplore/<relative-directory>
-Opens the embedded file explorer at BASE_DIR/<relative-directory>, for example /fileExplore/sqlConnector.
