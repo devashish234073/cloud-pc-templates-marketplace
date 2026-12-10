@@ -233,17 +233,29 @@ async function checkAndEnsureUser() {
 }
 
 /* ------------------ MYSQL SETUP (install + init) ------------------ */
+/* ------------------ MYSQL SETUP (install + init) ------------------ */
 async function setupMysql() {
     const steps = [];
+    const startCmd = `${sudo}service mysql start || ${sudo}service mariadb start || ${sudo}systemctl start mysql || ${sudo}systemctl start mariadb`;
 
-    const update  = await runCommand(`${sudo}apt-get update -y`);
-    steps.push({ step: 'apt-get update', ...update });
+    // 1. Try starting an already-installed MySQL or MariaDB service first
+    let start = await runCommand(startCmd);
+    steps.push({ step: 'start existing db service', ...start });
 
-    const install = await runCommand(`${sudo}apt-get install -y mysql-server`);
-    steps.push({ step: 'install mysql-server', ...install });
+    // 2. If neither service exists, install mysql-server (Ubuntu) or mariadb-server (Debian)
+    if (!start.success) {
+        const update = await runCommand(`${sudo}apt-get update -y`, { timeout: 60000 });
+        steps.push({ step: 'apt-get update', ...update });
 
-    const start   = await runCommand(`${sudo}service mysql start || ${sudo}systemctl start mysql`);
-    steps.push({ step: 'start mysql service', ...start });
+        const install = await runCommand(
+            `DEBIAN_FRONTEND=noninteractive ${sudo}apt-get install -y mysql-server || DEBIAN_FRONTEND=noninteractive ${sudo}apt-get install -y mariadb-server`,
+            { timeout: 180000 }
+        );
+        steps.push({ step: 'install mysql/mariadb server', ...install });
+
+        start = await runCommand(startCmd);
+        steps.push({ step: 'start db service after install', ...start });
+    }
 
     await new Promise(r => setTimeout(r, 3000));
 

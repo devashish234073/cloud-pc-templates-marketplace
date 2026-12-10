@@ -131,7 +131,9 @@ for zip in *.zip; do
         
         # If package.json exists, run npm install and npm start
         if [ -f package.json ]; then
-            npm install
+            if [ ! -d "node_modules" ]; then
+                npm install --omit=dev
+            fi
             echo "Running npm start in: ${zip%.zip}"
             npm start &
             PIDS+=($!)
@@ -139,6 +141,16 @@ for zip in *.zip; do
         
         cd ..
     fi
+done
+
+echo "Initializing SQL Connector database..."
+for i in $(seq 1 15); do
+    if curl -sf http://localhost:3037/health > /dev/null 2>&1; then
+        curl -s http://localhost:3037/mysql/setup-or-status
+        echo ""
+        break
+    fi
+    sleep 1
 done
 
 # Step 10: Wait for all background processes
