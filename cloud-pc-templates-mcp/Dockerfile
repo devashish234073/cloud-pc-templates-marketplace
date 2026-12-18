@@ -31,8 +31,11 @@ RUN service mariadb start && \
 # 4. Clone repo
 ARG REPO_SHA=unknown
 WORKDIR /root
-RUN echo "repo @ ${REPO_SHA}" && \
+RUN echo "cpt repo @ ${REPO_SHA}" && \
     git clone --depth 1 https://github.com/devashish234073/cloud-pc-templates-npm
+
+RUN echo "marketplacerepo @ ${REPO_SHA}" && \
+    git clone --depth 1 https://github.com/devashish234073/cloud-pc-templates-marketplace
 
 # 5. Install root + express-backend deps
 RUN cd /root/cloud-pc-templates-npm && npm install && \
